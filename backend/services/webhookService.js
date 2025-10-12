@@ -1,7 +1,7 @@
 // backend/services/webhookService.js
 const crypto = require('crypto');
-const database = require('../models/database.js.broken');
-const printifyService = require('./printifyService');
+const database = require('../models/database');
+const printfulService = require('./printfulService');
 
 class WebhookService {
   constructor() {
@@ -57,7 +57,7 @@ class WebhookService {
     
     try {
       // 1. Recupera il prodotto completo da Printify
-      const printifyProduct = await printifyService.getProduct(resource.id);
+      const printifyProduct = await printfulService.getProduct(resource.id);
       
       if (!printifyProduct) {
         throw new Error(`Product ${resource.id} not found on Printify`);
@@ -84,7 +84,7 @@ class WebhookService {
       if (action === 'delete') {
         // Prodotto da cancellare ma non esiste nel nostro DB
         console.log(`⚠️ Delete action for non-existing product ${resource.id}`);
-        await printifyService.confirmPublishingFailed(resource.id, 'Product not found in OnlyOne');
+        await printfulService.confirmPublishingFailed(resource.id, 'Product not found in OnlyOne');
         return { success: true, action: 'deleted', product: null };
       }
 
@@ -93,7 +93,7 @@ class WebhookService {
       const handle = this.generatePublicHandle(printifyProduct, onlyOneId);
       
       // 4. Trasforma i dati per il nostro formato
-      const transformedProduct = printifyService.transformProductDetail(printifyProduct);
+      const transformedProduct = printfulService.transformProductDetail(printifyProduct);
       
       // 5. Salva nel database
       const productData = {
@@ -146,7 +146,7 @@ class WebhookService {
       
       // Conferma a Printify che la pubblicazione è fallita
       try {
-        await printifyService.confirmPublishingFailed(resource.id, error.message);
+        await printfulService.confirmPublishingFailed(resource.id, error.message);
       } catch (confirmError) {
         console.error('Failed to confirm publishing failure to Printify:', confirmError);
       }
@@ -164,10 +164,10 @@ class WebhookService {
           handle: `${process.env.FRONTEND_URL || 'https://onlyone.com'}/product/${productResult.handle}`
         };
         
-        await printifyService.confirmPublishingSucceeded(productId, external);
+        await printfulService.confirmPublishingSucceeded(productId, external);
         console.log(`✅ Confirmed publishing success to Printify: ${productId}`);
       } else {
-        await printifyService.confirmPublishingFailed(productId, 'Processing failed');
+        await printfulService.confirmPublishingFailed(productId, 'Processing failed');
         console.log(`❌ Confirmed publishing failure to Printify: ${productId}`);
       }
     } catch (error) {

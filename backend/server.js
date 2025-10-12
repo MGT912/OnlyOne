@@ -1,12 +1,12 @@
-// backend/server.js (SOSTITUISCI COMPLETAMENTE)
+// backend/server.js - VERSIONE PRINTFUL
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 
-// Services
+// Services - PRINTFUL
 const cacheService = require('./services/cacheService');
-const printifyService = require('./services/printifyService');
+const printfulService = require('./services/printfulService');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -33,14 +33,15 @@ app.use((req, res, next) => {
 app.use('/api/catalog', require('./routes/catalog'));
 app.use('/api/webhooks', require('./routes/webhooks'));
 app.use('/api/queues', require('./routes/queues'));
-
-// 🛒 NUOVE ROUTE CARRELLO
 app.use('/api/cart', require('./routes/cart'));
 
-// Health check aggiornato
+// Health check aggiornato con info Printful
 app.get('/health', async (req, res) => {
   try {
     const cacheStats = cacheService.getStats();
+    
+    // Health check Printful
+    const printfulHealth = await printfulService.healthCheck();
     
     // Importa database per health check
     const database = require('./models/database');
@@ -49,6 +50,7 @@ app.get('/health', async (req, res) => {
     res.json({ 
       status: 'OK', 
       service: 'OnlyOne Backend Gateway',
+      printful: printfulHealth,
       cache: {
         enabled: true,
         catalogCached: cacheStats.hasCatalog,
@@ -58,9 +60,9 @@ app.get('/health', async (req, res) => {
       database: dbHealth,
       features: {
         catalog: true,
-        cart: true,        // 🛒 NUOVO
-        checkout: false,   // 💳 FUTURO
-        orders: false      // 📦 FUTURO
+        cart: true,
+        checkout: false,   // Future
+        orders: false      // Future
       },
       timestamp: new Date().toISOString(),
       env: process.env.NODE_ENV
@@ -75,16 +77,17 @@ app.get('/health', async (req, res) => {
   }
 });
 
-// 🛒 NUOVO: Endpoint stats completo
+// Endpoint stats completo
 app.get('/api/stats', async (req, res) => {
   try {
     const database = require('./models/database');
     const cartService = require('./services/cartService');
     
-    const [dbStats, cartStats, cacheStats] = await Promise.all([
+    const [dbStats, cartStats, cacheStats, rateLimitStats] = await Promise.all([
       database.getStats(),
       cartService.getCartStats(),
-      Promise.resolve(cacheService.getStats())
+      Promise.resolve(cacheService.getStats()),
+      Promise.resolve(printfulService.getRateLimitStats())
     ]);
     
     res.json({
@@ -92,7 +95,10 @@ app.get('/api/stats', async (req, res) => {
       data: {
         database: dbStats,
         cart: cartStats,
-        cache: cacheStats
+        cache: cacheStats,
+        printful: {
+          rateLimit: rateLimitStats
+        }
       },
       timestamp: new Date().toISOString()
     });
@@ -107,7 +113,7 @@ app.get('/api/stats', async (req, res) => {
   }
 });
 
-// 🧹 NUOVO: Endpoint manutenzione
+// Endpoint manutenzione
 app.post('/api/maintenance', async (req, res) => {
   try {
     const database = require('./models/database');
@@ -164,18 +170,19 @@ const server = app.listen(PORT, async () => {
   console.log(`🎯 API Catalog: http://localhost:${PORT}/api/catalog`);
   console.log(`🔍 Search API: http://localhost:${PORT}/api/catalog/search`);
   console.log(`📊 Cache Stats: http://localhost:${PORT}/api/catalog/cache/stats`);
-  
-  // 🛒 NUOVI ENDPOINT CARRELLO
   console.log(`🛒 Cart API: http://localhost:${PORT}/api/cart`);
   console.log(`📊 Stats API: http://localhost:${PORT}/api/stats`);
   console.log(`🧹 Maintenance: http://localhost:${PORT}/api/maintenance`);
   
-  // Avvia cache warmup in background
-  console.log('🔥 Starting cache warmup...');
+  console.log('\n🔧 Provider: PRINTFUL');
+  console.log(`   Store ID: ${process.env.PRINTFUL_STORE_ID}`);
+  
+  // Avvia cache warmup in background con Printful
+  console.log('\n🔥 Starting cache warmup with Printful...');
   try {
     // Non bloccare l'avvio del server, ma avvia warmup
-    cacheService.warmupCache(printifyService).then(() => {
-      console.log('✅ Cache warmup completed');
+    cacheService.warmupCache(printfulService).then(() => {
+      console.log('✅ Cache warmup completed (Printful)');
     }).catch(error => {
       console.error('⚠️ Cache warmup failed:', error.message);
     });
@@ -183,7 +190,7 @@ const server = app.listen(PORT, async () => {
     console.error('⚠️ Cache warmup initialization failed:', error.message);
   }
   
-  // 🛒 Inizializza modello Cart (crea tabelle se non esistono)
+  // Inizializza modello Cart (crea tabelle se non esistono)
   try {
     const Cart = require('./models/Cart');
     console.log('🛒 Cart model initialized');
@@ -199,23 +206,16 @@ process.on('SIGINT', gracefulShutdown);
 async function gracefulShutdown(signal) {
   console.log(`\n🔄 Received ${signal}. Starting graceful shutdown...`);
   
-  try {
-    // Chiudi server HTTP
-    server.close(() => {
-      console.log('✅ HTTP server closed');
-    });
-    
-    // Chiudi connessione database
-    const database = require('./models/database');
-    await database.close();
-    
-    console.log('✅ Graceful shutdown completed');
+  server.close(() => {
+    console.log('✅ Server closed');
     process.exit(0);
-    
-  } catch (error) {
-    console.error('❌ Error during shutdown:', error);
+  });
+  
+  // Force close dopo 10 secondi
+  setTimeout(() => {
+    console.error('⚠️ Forced shutdown after timeout');
     process.exit(1);
-  }
+  }, 10000);
 }
 
 module.exports = app;

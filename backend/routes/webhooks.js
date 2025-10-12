@@ -2,7 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const webhookService = require('../services/webhookService');
-const printifyService = require('../services/printifyService');
+const printfulService = require('../services/printfulService');
 
 // Middleware per catturare il raw body (necessario per validazione HMAC)
 const rawBodyMiddleware = (req, res, next) => {
@@ -81,7 +81,7 @@ router.get('/health', async (req, res) => {
     const pendingEvents = await database.getPendingWebhookEvents();
     
     // Test connessione Printify
-    const printifyHealth = await printifyService.healthCheck();
+    const printifyHealth = await printfulService.healthCheck();
     
     res.json({
       status: 'OK',
@@ -181,7 +181,7 @@ router.post('/retry', async (req, res) => {
 // GET /api/webhooks/printify - Gestione webhook Printify
 router.get('/printify/list', async (req, res) => {
   try {
-    const webhooks = await printifyService.listWebhooks();
+    const webhooks = await printfulService.listWebhooks();
     res.json({
       success: true,
       webhooks: webhooks,
@@ -211,7 +211,7 @@ router.post('/printify/create', async (req, res) => {
     
     console.log(`🔗 Creating Printify webhook: ${webhookUrl}`);
     
-    const webhook = await printifyService.createWebhook(webhookUrl, events);
+    const webhook = await printfulService.createWebhook(webhookUrl, events);
     
     res.json({
       success: true,
@@ -235,7 +235,7 @@ router.delete('/printify/:id', async (req, res) => {
   try {
     const webhookId = req.params.id;
     
-    await printifyService.deleteWebhook(webhookId);
+    await printfulService.deleteWebhook(webhookId);
     
     res.json({
       success: true,

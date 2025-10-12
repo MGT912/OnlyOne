@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Heart, Eye } from 'lucide-react';
 import { useFavoritesContext } from '../../../contexts/FavoritesContext';
 import './ProductsGrid.css';
+import { fetchCatalog } from '../../../api/catalog';
 
 const ProductsGrid = () => {
   const navigate = useNavigate();
@@ -69,31 +70,28 @@ return data;
     }
   };
 
-  const fetchPrintifyCatalog = async () => {
+  /**
+ * Carica catalogo prodotti dal backend Printful
+ * usando il nuovo API layer centralizzato
+ */
+  const loadCatalogProducts = async () => {
     try {
-      console.log('DEBUG: Fetching Printify products from backend...');
-      const response = await fetch(`${API_BASE_URL}/catalog?limit=100`);
+      console.log('DEBUG: Loading Printful catalog via API layer...');
       
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
+      // 🔥 USA fetchCatalog dal nuovo catalog.js
+      const products = await fetchCatalog(100);
       
-      const data = await response.json();
-      const products = data.products || [];
-      console.log('DEBUG: Printify products loaded:', products.length);
-      
-      // Mostra solo prodotti che potrebbero matchare "Danzatrice"
-      const relevantProducts = products.filter(p => 
-        p.title.toLowerCase().includes('danzatrice')
-      );
-      console.log('DEBUG: Relevant products for Danzatrice:', relevantProducts.map(p => p.title));
+      console.log('DEBUG: Printful products loaded:', products.length);
+      console.log('DEBUG: Sample product:', products[0]?.title);
       
       return products;
+      
     } catch (error) {
-      console.error('DEBUG: Error fetching Printify catalog:', error);
+      console.error('DEBUG: Error loading Printful catalog:', error);
       return [];
     }
   };
+
 
   // --- DATA PROCESSING ---------------------------------------------------
   const unifyProducts = (manifestGraphics, printifyProducts) => {
@@ -240,7 +238,7 @@ return data;
         setGraphics(manifestGraphics);
 
         // 2. Carica prodotti Printify
-        const printifyData = await fetchPrintifyCatalog();
+        const printifyData = await loadCatalogProducts();
         setPrintifyProducts(printifyData);
 
         // 3. Unifica i dati (1 grafica = 1 card)

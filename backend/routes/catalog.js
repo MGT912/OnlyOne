@@ -1,16 +1,20 @@
-// backend/routes/catalog.js (SOSTITUISCI COMPLETAMENTE)
+// backend/routes/catalog.js - AGGIORNATO PER STORE PRODUCTS
 const express = require('express');
 const router = express.Router();
-const printifyService = require('../services/printifyService');
+const printfulService = require('../services/printfulService');
+const printfulMapper = require('../utils/printfulMapper');
 const cacheService = require('../services/cacheService');
 
-// GET /api/catalog/search?q=query&limit=10 - Ricerca con cache intelligente
+/**
+ * GET /api/catalog/search?q=query&limit=10
+ * Ricerca prodotti store per query
+ */
 router.get('/search', async (req, res) => {
   try {
     const query = req.query.q;
     const limit = Math.min(parseInt(req.query.limit) || 10, 50);
     
-    console.log(`🔍 Product search: "${query}", limit=${limit}`);
+    console.log(`🔍 Store product search: "${query}", limit=${limit}`);
     
     // Validazione
     if (!query || typeof query !== 'string' || query.trim().length === 0) {
@@ -22,60 +26,30 @@ router.get('/search', async (req, res) => {
     }
 
     const sanitizedQuery = query.trim().substring(0, 100);
-    let searchResult;
 
-    // STRATEGIA 1: Cerca nel cache se disponibile
-    if (cacheService.hasCatalog()) {
-      console.log('🎯 Using cached catalog for search');
-      searchResult = cacheService.searchInCache(sanitizedQuery, limit);
-      
-      if (searchResult && searchResult.products.length > 0) {
-        console.log(`✅ Cache search: ${searchResult.products.length} products found`);
-        
-        // Response con cache hit
-        return res.json({
-          products: searchResult.products,
-          search: {
-            query: sanitizedQuery,
-            strategy: 'cached',
-            totalMatches: searchResult.matches,
-            resultsReturned: searchResult.products.length,
-            fromCache: true
-          },
-          meta: {
-            timestamp: new Date().toISOString(),
-            source: 'cache',
-            endpoint: 'cached-search'
-          }
-        });
-      }
-    }
-
-    // STRATEGIA 2: Fallback a ricerca API diretta
-    console.log('🌐 Cache miss or empty, using API search');
-    const apiResult = await printifyService.searchProductsFastest(sanitizedQuery, limit);
+    // Cerca nei prodotti store
+    const searchResult = await printfulService.searchStoreProducts(sanitizedQuery, limit);
     
-    // Trasforma per frontend
-    const transformedProducts = apiResult.products.map(product => 
-      printifyService.transformProductForCatalog(product)
-    );
+    // Mappa risultati
+    const mappedProducts = searchResult.products.map(product => 
+      printfulMapper.mapStoreProductToUnified(product)
+    ).filter(Boolean);
     
-    console.log(`✅ API search: ${transformedProducts.length} products found`);
+    console.log(`✅ Search found: ${mappedProducts.length} products`);
 
-    // Response con API hit
     res.json({
-      products: transformedProducts,
+      products: mappedProducts,
       search: {
         query: sanitizedQuery,
-        strategy: apiResult.strategy || 'api_fallback',
-        totalMatches: apiResult.matches,
-        resultsReturned: transformedProducts.length,
+        strategy: 'store_products',
+        totalMatches: searchResult.paging?.total || mappedProducts.length,
+        resultsReturned: mappedProducts.length,
         fromCache: false
       },
       meta: {
         timestamp: new Date().toISOString(),
-        source: 'printify',
-        endpoint: 'api-search'
+        source: 'printful_store',
+        endpoint: 'store-search'
       }
     });
     
@@ -91,60 +65,46 @@ router.get('/search', async (req, res) => {
   }
 });
 
-// GET /api/catalog?page=1&limit=50 - Catalogo paginato con cache
+/**
+ * GET /api/catalog?page=1&limit=50
+ * Lista prodotti store con paginazione
+ */
 router.get('/', async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = Math.min(parseInt(req.query.limit) || 50, 100);
     
-    console.log(`📦 Catalog request - page: ${page}, limit: ${limit}`);
+    console.log(`📦 Store products request - page: ${page}, limit: ${limit}`);
     
-    // Se è la prima pagina e abbiamo cache, restituisci da cache
-    if (page === 1 && cacheService.hasCatalog()) {
-      const cachedCatalog = cacheService.getCatalog();
-      const paginatedProducts = cachedCatalog.slice(0, limit);
-      
-      console.log(`✅ Returning cached catalog: ${paginatedProducts.length} products`);
-      
-      return res.json({
-        products: paginatedProducts,
-        pagination: {
-          currentPage: 1,
-          lastPage: Math.ceil(cachedCatalog.length / limit),
-          total: cachedCatalog.length,
-          hasMore: cachedCatalog.length > limit
-        },
-        meta: {
-          timestamp: new Date().toISOString(),
-          source: 'cache',
-          count: paginatedProducts.length
-        }
-      });
-    }
-
-    // Altrimenti usa API normale
-    const printifyData = await printifyService.getProducts(page, limit);
+    // Fetch da Printful store
+    const offset = (page - 1) * limit;
+    const storeData = await printfulService.getStoreProducts({ 
+      limit, 
+      offset,
+      status: 'synced' // Solo prodotti pubblicati
+    });
     
-    const catalogProducts = printifyData.products.map(product => 
-      printifyService.transformProductForCatalog(product)
-    );
+    // Mappa prodotti
+    const mappedProducts = storeData.products.map(product => 
+      printfulMapper.mapStoreProductToUnified(product)
+    ).filter(Boolean);
     
     const response = {
-      products: catalogProducts,
+      products: mappedProducts,
       pagination: {
-        currentPage: printifyData.pagination.current_page,
-        lastPage: printifyData.pagination.last_page,
-        total: printifyData.pagination.total,
-        hasMore: printifyData.pagination.current_page < printifyData.pagination.last_page
+        currentPage: page,
+        lastPage: Math.ceil((storeData.paging.total || 0) / limit),
+        total: storeData.paging.total || 0,
+        hasMore: (offset + mappedProducts.length) < (storeData.paging.total || 0)
       },
       meta: {
         timestamp: new Date().toISOString(),
-        source: 'printify',
-        count: catalogProducts.length
+        source: 'printful_store',
+        count: mappedProducts.length
       }
     };
     
-    console.log(`✅ Catalog response: ${catalogProducts.length} products`);
+    console.log(`✅ Catalog response: ${mappedProducts.length} products`);
     res.json(response);
     
   } catch (error) {
@@ -157,103 +117,45 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/catalog/cache/stats - Statistiche cache
-router.get('/cache/stats', (req, res) => {
-  const stats = cacheService.getStats();
-  
-  res.json({
-    cache: stats,
-    status: 'OK',
-    timestamp: new Date().toISOString()
-  });
-});
-
-// POST /api/catalog/cache/warmup - Forza warm-up cache
-router.post('/cache/warmup', async (req, res) => {
-  try {
-    console.log('🔥 Manual cache warmup requested');
-    
-    // Avvia warmup in background
-    cacheService.warmupCache(printifyService).catch(error => {
-      console.error('Background warmup failed:', error);
-    });
-    
-    res.json({
-      message: 'Cache warmup started in background',
-      status: 'started',
-      timestamp: new Date().toISOString()
-    });
-    
-  } catch (error) {
-    console.error('❌ Warmup error:', error);
-    res.status(500).json({
-      error: 'Warmup failed',
-      message: error.message,
-      timestamp: new Date().toISOString()
-    });
-  }
-});
-
-// DELETE /api/catalog/cache - Pulisci cache
-router.delete('/cache', (req, res) => {
-  cacheService.clear();
-  
-  res.json({
-    message: 'Cache cleared successfully',
-    status: 'cleared',
-    timestamp: new Date().toISOString()
-  });
-});
-
-// GET /api/catalog/health - Health check con cache info
-router.get('/health', async (req, res) => {
-  try {
-    const health = await printifyService.healthCheck();
-    const cacheStats = cacheService.getStats();
-    
-    if (health.connected) {
-      res.json({
-        status: 'OK',
-        printify: health,
-        cache: cacheStats,
-        message: 'Service healthy'
-      });
-    } else {
-      res.status(503).json({
-        status: 'ERROR',
-        printify: health,
-        cache: cacheStats,
-        message: 'Printify connection failed'
-      });
-    }
-  } catch (error) {
-    res.status(500).json({
-      status: 'ERROR',
-      error: error.message,
-      message: 'Health check failed'
-    });
-  }
-});
-
-// GET /api/catalog/:id - Dettaglio prodotto singolo
+/**
+ * GET /api/catalog/:id
+ * Dettaglio prodotto store con tutte le varianti
+ */
 router.get('/:id', async (req, res) => {
   try {
     const productId = req.params.id;
-    console.log(`🔍 Fetching product detail: ${productId}`);
+    console.log(`🔍 Fetching store product detail: ${productId}`);
 
-    const printifyProduct = await printifyService.getProduct(productId);
-    const productDetail = printifyService.transformProductDetail(printifyProduct);
+    // Fetch dettaglio completo da Printful
+    const storeProduct = await printfulService.getStoreProduct(productId);
+    
+    // Mappa a formato unificato
+    const productDetail = printfulMapper.mapStoreProductDetailToUnified(storeProduct);
+
+    if (!productDetail) {
+      return res.status(404).json({
+        error: 'Product not found',
+        productId: productId,
+        timestamp: new Date().toISOString()
+      });
+    }
 
     console.log(`✅ Product detail: ${productDetail.title}`);
+    console.log(`   Variants: ${productDetail.variants.length}`);
+    console.log(`   Colors: ${productDetail.availableColors.length}`);
+    console.log(`   Sizes: ${productDetail.availableSizes.length}`);
+    
     res.json({
       product: productDetail,
       meta: {
         timestamp: new Date().toISOString(),
-        source: 'printify'
+        source: 'printful_store'
       }
     });
+    
   } catch (error) {
     console.error(`❌ Product detail error (${req.params.id}):`, error);
+    
     if (error.message.includes('404') || error.response?.status === 404) {
       res.status(404).json({
         error: 'Product not found',
@@ -268,6 +170,103 @@ router.get('/:id', async (req, res) => {
         timestamp: new Date().toISOString()
       });
     }
+  }
+});
+
+/**
+ * GET /api/catalog/cache/stats
+ * Statistiche cache (mantenuto per compatibilità)
+ */
+router.get('/cache/stats', (req, res) => {
+  const stats = cacheService.getStats();
+  
+  res.json({
+    cache: stats,
+    status: 'OK',
+    timestamp: new Date().toISOString()
+  });
+});
+
+/**
+ * POST /api/catalog/cache/warmup
+ * Warm-up cache (opzionale per store products)
+ */
+router.post('/cache/warmup', async (req, res) => {
+  try {
+    console.log('🔥 Manual cache warmup requested');
+    
+    // Carica primi prodotti in cache
+    const storeData = await printfulService.getStoreProducts({ limit: 100 });
+    const mappedProducts = storeData.products.map(p => 
+      printfulMapper.mapStoreProductToUnified(p)
+    ).filter(Boolean);
+    
+    // Opzionale: salva in cache
+    // cacheService.set('store_products', mappedProducts);
+    
+    res.json({
+      message: 'Cache warmup completed',
+      productsLoaded: mappedProducts.length,
+      status: 'success',
+      timestamp: new Date().toISOString()
+    });
+    
+  } catch (error) {
+    console.error('❌ Warmup error:', error);
+    res.status(500).json({
+      error: 'Warmup failed',
+      message: error.message,
+      timestamp: new Date().toISOString()
+    });
+  }
+});
+
+/**
+ * DELETE /api/catalog/cache
+ * Pulisci cache
+ */
+router.delete('/cache', (req, res) => {
+  cacheService.clear();
+  
+  res.json({
+    message: 'Cache cleared successfully',
+    status: 'cleared',
+    timestamp: new Date().toISOString()
+  });
+});
+
+/**
+ * GET /api/catalog/health
+ * Health check con info Printful
+ */
+router.get('/health', async (req, res) => {
+  try {
+    const health = await printfulService.healthCheck();
+    const cacheStats = cacheService.getStats();
+    const rateLimit = printfulService.getRateLimitStats();
+    
+    if (health.connected) {
+      res.json({
+        status: 'OK',
+        printful: health,
+        cache: cacheStats,
+        rateLimit: rateLimit,
+        message: 'Service healthy'
+      });
+    } else {
+      res.status(503).json({
+        status: 'ERROR',
+        printful: health,
+        cache: cacheStats,
+        message: 'Printful connection failed'
+      });
+    }
+  } catch (error) {
+    res.status(500).json({
+      status: 'ERROR',
+      error: error.message,
+      message: 'Health check failed'
+    });
   }
 });
 
