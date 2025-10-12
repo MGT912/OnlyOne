@@ -195,21 +195,21 @@ const mapSyncVariantToUnified = (syncVariant) => {
 
 /**
  * Parse variant name per estrarre colore e taglia
+ * "Farfalla Cosmica - Gildan 18500 / Ash / 2XL" → { color: "Ash", size: "2XL" }
  * "Black / M" → { color: "Black", size: "M" }
- * "White / 2XL" → { color: "White", size: "2XL" }
  */
 const parseVariantName = (name) => {
   if (!name || typeof name !== 'string') {
     return { color: '', size: '' };
   }
 
-  // Split by " / " o " - "
-  const parts = name.split(/\s*[\/\-]\s*/);
+  // Split by "/" - Printful usa questo formato per separare colore e taglia
+  const parts = name.split('/').map(p => p.trim()).filter(Boolean);
   
   if (parts.length >= 2) {
     return {
-      color: parts[0].trim(),
-      size: parts[1].trim()
+      color: parts[parts.length - 2],  // ✅ Penultima parte = colore
+      size: parts[parts.length - 1]    // ✅ Ultima parte = taglia
     };
   }
   

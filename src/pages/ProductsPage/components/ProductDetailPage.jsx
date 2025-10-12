@@ -1,4 +1,4 @@
-// src/pages/ProductsPage/components/ProductDetailPage.jsx - REFACTORED FINAL
+// src/pages/ProductsPage/components/ProductDetailPage.jsx - REFACTORED VERSION
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Heart, ShoppingCart, X, Info, Target } from 'lucide-react';
@@ -50,7 +50,7 @@ const ProductDetailPage = () => {
   // Configurazioni
   const paymentMethods = ['PayPal', 'Apple Pay', 'Google Pay'];
   
-  // Color mapping per swatch
+  // Color mapping per swatch (espanso con più colori)
   const colorHexMap = {
     'white': '#FFFFFF',
     'black': '#000000',
@@ -66,15 +66,14 @@ const ProductDetailPage = () => {
     'pink': '#F012BE',
     'brown': '#8B4513',
     'beige': '#F5F5DC',
-    'maroon': '#85144b',
-    'sapphire': '#0F52BA',
-    'sky': '#87CEEB',
-    'tropical blue': '#00B2EE',
-    'sport grey': '#A8A8A8'
+    'maroon': '#85144b'
   };
 
   // --- UTILITY FUNCTIONS ---------------------------------------------------
   
+  /**
+   * Normalizza testo per comparazioni
+   */
   const normalize = (text) => {
     if (!text || typeof text !== 'string') return '';
     return text
@@ -84,6 +83,9 @@ const ProductDetailPage = () => {
       .trim();
   };
 
+  /**
+   * Determina il tipo di prodotto dal titolo
+   */
   const getProductType = (title) => {
     if (!title) return 'other';
     const normalized = normalize(title);
@@ -97,12 +99,18 @@ const ProductDetailPage = () => {
     return 'other';
   };
 
+  /**
+   * Ottiene hex color da nome colore
+   */
   const getColorHex = (colorName) => {
     if (!colorName) return '#CCCCCC';
     const normalized = normalize(colorName);
     return colorHexMap[normalized] || '#CCCCCC';
   };
 
+  /**
+   * Estrae colori disponibili da varianti
+   */
   const extractColors = (variants) => {
     if (!Array.isArray(variants)) return [];
     
@@ -123,6 +131,9 @@ const ProductDetailPage = () => {
     return Array.from(colorMap.values());
   };
 
+  /**
+   * Estrae taglie disponibili da varianti
+   */
   const extractSizes = (variants) => {
     if (!Array.isArray(variants)) return [];
     
@@ -139,6 +150,7 @@ const ProductDetailPage = () => {
       }
     });
     
+    // Ordine standard
     const sizeOrder = ['xs', 's', 'm', 'l', 'xl', '2xl', '3xl', '4xl', '5xl'];
     const sizes = Array.from(sizeMap.values());
     
@@ -154,6 +166,9 @@ const ProductDetailPage = () => {
     return sizes;
   };
 
+  /**
+   * Trova variante per colore e taglia
+   */
   const findVariantByColorSize = (variants, colorId, sizeId) => {
     if (!Array.isArray(variants)) return null;
     
@@ -161,6 +176,7 @@ const ProductDetailPage = () => {
     const normalizedSizeId = sizeId ? normalize(sizeId) : null;
     
     return variants.find(v => {
+      // Match usando options array
       if (Array.isArray(v.options)) {
         const hasColor = !normalizedColorId || 
           v.options.some(opt => normalize(opt) === normalizedColorId);
@@ -169,12 +185,16 @@ const ProductDetailPage = () => {
         return hasColor && hasSize;
       }
       
+      // Fallback: match diretto
       const colorMatch = !normalizedColorId || normalize(v.color) === normalizedColorId;
       const sizeMatch = !normalizedSizeId || normalize(v.size) === normalizedSizeId;
       return colorMatch && sizeMatch;
     }) || null;
   };
 
+  /**
+   * Ottiene varianti per colore
+   */
   const getVariantsByColor = (model, colorId) => {
     if (!model?.variants) return [];
     const normalized = normalize(colorId);
@@ -187,15 +207,24 @@ const ProductDetailPage = () => {
     });
   };
 
+  /**
+   * Ottiene taglie per colore
+   */
   const getSizesByColor = (model, colorId) => {
     const variants = getVariantsByColor(model, colorId);
     return extractSizes(variants);
   };
 
+  /**
+   * Verifica se colore ha stock
+   */
   const colorHasStock = (model, colorId) => {
     return getVariantsByColor(model, colorId).some(v => v.inStock !== false);
   };
 
+  /**
+   * Ottiene immagini per colore
+   */
   const getImagesForColor = (model, colorId) => {
     if (!model) return [];
     const byColor = getVariantsByColor(model, colorId);
@@ -207,16 +236,21 @@ const ProductDetailPage = () => {
 
     if (imgs.length) return imgs;
 
+    // Fallback: front/back
     const fb = (model.images || []).filter(img => 
       img.position === 'front' || img.position === 'back'
     );
     if (fb.length) return fb;
 
+    // Fallback finale
     return model.images || [];
   };
 
   // --- DATA PROCESSING ---------------------------------------------------
 
+  /**
+   * 🔥 NUOVO: Processa risultati ricerca usando nuovo formato backend
+   */
   const processSearchResults = async (searchResults, graphicName) => {
     console.log('🔍 Processing search results for:', graphicName);
     console.log('📦 Results count:', searchResults.length);
@@ -224,11 +258,13 @@ const ProductDetailPage = () => {
     const models = {};
     const availableTypes = [];
 
+    // Processa ogni prodotto trovato
     for (const product of searchResults) {
       const type = getProductType(product.title);
       console.log(`  📦 Product: ${product.title} → type: ${type}`);
       
       if ((type === 'tshirt' || type === 'sweatshirt') && !models[type]) {
+        // Se il prodotto ha needsDetails, fetch dettaglio completo
         let fullProduct = product;
         
         if (product.needsDetails) {
@@ -242,7 +278,7 @@ const ProductDetailPage = () => {
             });
           } catch (err) {
             console.error(`  ❌ Error fetching details:`, err);
-            continue;
+            continue; // Skip questo prodotto
           }
         }
         
@@ -251,20 +287,25 @@ const ProductDetailPage = () => {
         console.log(`  ✅ Added ${type} model`);
       }
       
-      if (availableTypes.length === 2) break;
+      if (availableTypes.length === 2) break; // T-shirt e felpa trovate
     }
 
     console.log('✅ Processing complete. Available types:', availableTypes);
     return { models, availableTypes };
   };
 
+  /**
+   * Processa singolo prodotto in model
+   */
   const processProductModel = (product) => {
     console.log('📦 Processing product model:', product.title);
 
+    // Varianti già processate dal backend
     const variants = Array.isArray(product.variants) ? product.variants : [];
     
     console.log(`  Variants count: ${variants.length}`);
 
+    // Estrai colori e taglie
     const availableColors = product.availableColors || extractColors(variants);
     const availableSizes = product.availableSizes || extractSizes(variants);
     
@@ -296,6 +337,7 @@ const ProductDetailPage = () => {
 
         console.log('🔍 Loading product:', graphicName);
 
+        // 🔥 USA IL NUOVO API LAYER per cercare prodotti
         const results = await searchProducts(graphicName, 15);
         
         console.log('📦 Search results:', results.length);
@@ -304,6 +346,7 @@ const ProductDetailPage = () => {
           throw new Error('Nessun prodotto trovato per questa grafica');
         }
 
+        // Processa i risultati
         const { models, availableTypes } = await processSearchResults(results, graphicName);
 
         if (availableTypes.length === 0) {
@@ -313,6 +356,7 @@ const ProductDetailPage = () => {
         setProductModels(models);
         setAvailableTypes(availableTypes);
 
+        // Imposta selezione iniziale
         const initialType = availableTypes[0];
         setSelectedType(initialType);
 
@@ -323,10 +367,12 @@ const ProductDetailPage = () => {
 
           const sizesForColor = getSizesByColor(model, firstColor.id);
           if (sizesForColor.length > 0) {
+            // Trova taglia M o prima disponibile
             const mSize = sizesForColor.find(s => s.id === 'm');
             const initialSize = mSize || sizesForColor[0];
             setSelectedSizeId(initialSize.id);
 
+            // Trova variante iniziale
             const variant = findVariantByColorSize(
               model.variants,
               firstColor.id,
@@ -473,6 +519,7 @@ const ProductDetailPage = () => {
 
   return (
     <div className="product-detail-page">
+      {/* Header */}
       <header className="detail-header">
         <button className="back-button" onClick={handleBack}>
           <ArrowLeft size={20} />
@@ -480,7 +527,9 @@ const ProductDetailPage = () => {
         </button>
       </header>
 
+      {/* Content Grid */}
       <div className="detail-content">
+        {/* Image Section */}
         <div className="detail-images">
           <div className="main-image">
             <img 
@@ -504,6 +553,7 @@ const ProductDetailPage = () => {
           )}
         </div>
 
+        {/* Info Section */}
         <div className="detail-info">
           <h1 className="product-title">{currentModel.title}</h1>
           
@@ -515,6 +565,7 @@ const ProductDetailPage = () => {
             <p className="product-description">{currentModel.description}</p>
           )}
 
+          {/* Type Selector */}
           {availableTypes.length > 1 && (
             <div className="product-section">
               <h3>Tipo Prodotto</h3>
@@ -532,6 +583,7 @@ const ProductDetailPage = () => {
             </div>
           )}
 
+          {/* Color Selector */}
           <div className="product-section">
             <div className="color-section-header">
               <h3 className="color-label">
@@ -552,6 +604,7 @@ const ProductDetailPage = () => {
             </div>
           </div>
 
+          {/* Size Selector */}
           <div className="product-section">
             <div className="size-header">
               <h3>Taglia</h3>
@@ -576,6 +629,7 @@ const ProductDetailPage = () => {
             </div>
           </div>
 
+          {/* Actions */}
           <div className="detail-actions">
             <button 
               className="add-to-cart-button"
@@ -596,6 +650,7 @@ const ProductDetailPage = () => {
         </div>
       </div>
 
+      {/* Modals */}
       {showSizeGuide && (
         <div className="modal-overlay" onClick={() => setShowSizeGuide(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
@@ -603,10 +658,12 @@ const ProductDetailPage = () => {
               <X size={24} />
             </button>
             <h2>Guida alle Taglie</h2>
+            {/* Size guide content */}
           </div>
         </div>
       )}
 
+      {/* Checkout Drawer */}
       <CheckoutDrawer 
         isOpen={showCheckoutDrawer}
         onClose={() => setShowCheckoutDrawer(false)}
