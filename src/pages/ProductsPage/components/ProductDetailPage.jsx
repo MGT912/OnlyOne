@@ -355,106 +355,142 @@ const ProductDetailPage = () => {
     });
   };
 
-  // 🔥 NUOVA FUNZIONE: Ottiene immagini per una variante specifica (SOLO MOCKUP)
-  const getImagesForVariant = (model, variant) => {
-    if (!model) return [];
+  // ============================================
+  // 🖼️ FUNZIONI HELPER PER IMMAGINI MOCKUP - FIX
+  // ============================================
 
+  /**
+   * Filtra immagini mockup (esclude design piatti)
+   */
+  const filterMockupImages = (images) => {
+    if (!Array.isArray(images)) return [];
+    
+    return images.filter(img => {
+      const type = String(img.type || '').toLowerCase();
+      const position = String(img.position || '').toLowerCase();
+      
+      // ❌ ESCLUDI: Immagini "default" o "flat" (design puro senza prodotto)
+      if (type === 'default' || type === 'flat') {
+        console.log(`  ❌ Excluding image (type ${type}):`, img.src?.substring(0, 50));
+        return false;
+      }
+      
+      if (position === 'default' || position === 'flat') {
+        console.log(`  ❌ Excluding image (position ${position}):`, img.src?.substring(0, 50));
+        return false;
+      }
+      
+      // ✅ INCLUDI: Tutti gli altri tipi (preview, back, front, embroidery, ecc.)
+      console.log(`  ✅ Including image:`, img.src?.substring(0, 50), `- position: "${position}" - type: "${type}"`);
+      return true;
+    });
+  };
+
+  /**
+   * Ordina immagini per priorità (preview first)
+   */
+  const prioritizeImages = (images) => {
+    if (!Array.isArray(images) || images.length === 0) return [];
+    
+    const getPriority = (img) => {
+      const type = String(img.type || '').toLowerCase();
+      const position = String(img.position || '').toLowerCase();
+      
+      // Priorità 1: Preview front = mockup perfetto
+      if (type === 'preview' && position === 'preview') return 1;
+      
+      // Priorità 2: Preview altre viste
+      if (type === 'preview') return 2;
+      
+      // Priorità 3: Back/front con position definita
+      if (position === 'back' || position === 'front') return 3;
+      
+      // Priorità 4: Altri dettagli (embroidery, ecc.)
+      return 4;
+    };
+    
+    // Ordina per priorità crescente (1 = più importante)
+    const sorted = [...images].sort((a, b) => {
+      const priorityA = getPriority(a);
+      const priorityB = getPriority(b);
+      return priorityA - priorityB;
+    });
+    
+    console.log('🖼️ Images prioritized:', sorted.length);
+    sorted.forEach((img, i) => {
+      console.log(`  ${i + 1}. Priority ${getPriority(img)} -`, img.type, '-', img.position);
+    });
+    
+    return sorted;
+  };
+
+  /**
+   * 🔥 FUNZIONE MODIFICATA: Ottiene immagini per una variante specifica (SOLO MOCKUP)
+   */
+  const getImagesForVariant = (model, variant) => {
     console.log('🖼️ ========================================');
     console.log('🖼️ Getting images for variant');
-    console.log('🖼️ Model title:', model.title);
-    console.log('🖼️ Total images in model:', model.images?.length || 0);
+    console.log('🖼️ Model title:', model?.title);
+    console.log('🖼️ Total images in model:', model?.images?.length || 0);
     
-    // Log dettagliato di TUTTE le immagini per capire la struttura
-    if (model.images && model.images.length > 0) {
-      console.log('🖼️ All images structure:');
-      model.images.forEach((img, i) => {
-        console.log(`  Image ${i + 1}:`, {
-          src: img.src?.substring(0, 60) + '...',
-          type: img.type,
-          position: img.position,
-          variant_ids: img.variant_ids,
-          is_default: img.is_default,
-          is_temporary: img.is_temporary,
-          allKeys: Object.keys(img)
-        });
-      });
-    }
-
+    if (!model) return [];
+    
+    // Se non c'è variante, usa tutte le immagini del modello (filtrate)
     if (!variant) {
-      console.log('🖼️ No variant selected, returning all images');
-      return model.images || [];
+      console.log('🖼️ No variant selected, using all model images');
+      const allImages = model.images || [];
+      const filtered = filterMockupImages(allImages);
+      const prioritized = prioritizeImages(filtered);
+      console.log(`🖼️ Filtered from ${allImages.length} to ${prioritized.length} mockup images`);
+      return prioritized;
     }
-
+    
     console.log('🖼️ Variant ID:', variant.id);
-
-    // 🔥 FILTRA: Escludi immagini che sono solo grafiche (senza posizione o tipo mockup)
-    const filterMockupImages = (images) => {
-      const filtered = images.filter(img => {
-        // Escludi se l'immagine non ha una posizione definita (probabilmente è la grafica pura)
-        if (!img.position && !img.type) {
-          console.log('  ❌ Excluding image (no position/type):', img.src?.substring(0, 40));
-          return false;
-        }
-        
-        // Escludi se è di tipo "default" o "flat" (grafica pura)
-        if (img.type === 'default' || img.type === 'flat') {
-          console.log('  ❌ Excluding image (type default/flat):', img.src?.substring(0, 40));
-          return false;
-        }
-        
-        // Includi solo se ha posizione (front, back) o tipo mockup/preview
-        const shouldInclude = img.position || img.type === 'mockup' || img.type === 'preview';
-        if (shouldInclude) {
-          console.log('  ✅ Including image:', img.src?.substring(0, 40), 'position:', img.position, 'type:', img.type);
-        }
-        return shouldInclude;
-      });
-      
-      console.log('🖼️ Filtered from', images.length, 'to', filtered.length, 'mockup images');
-      return filtered;
-    };
-
-    // 1. Cerca immagini mockup con variant_ids che contengono l'id della variante
-    const variantImages = model.images?.filter(img => 
+    
+    // 1. CERCA immagini specifiche per questa variante
+    const variantSpecificImages = (model.images || []).filter(img => 
       img.variant_ids && img.variant_ids.includes(variant.id)
-    ) || [];
-
-    console.log('🖼️ Variant-specific images found:', variantImages.length);
-
-    if (variantImages.length > 0) {
-      const mockupImages = filterMockupImages(variantImages);
+    );
+    
+    console.log('🖼️ Variant-specific images found:', variantSpecificImages.length);
+    
+    if (variantSpecificImages.length > 0) {
+      // FILTRA via immagini "default/flat" (design puro)
+      const mockupImages = filterMockupImages(variantSpecificImages);
+      
+      console.log(`🖼️ Filtered from ${variantSpecificImages.length} to ${mockupImages.length} mockup images`);
+      
       if (mockupImages.length > 0) {
-        console.log('✅ Using variant-specific mockup images:', mockupImages.length);
+        // ORDINA per priorità (preview first)
+        const prioritized = prioritizeImages(mockupImages);
+        console.log('✅ Using variant-specific mockup images:', prioritized.length);
         console.log('🖼️ ========================================');
-        return mockupImages;
+        return prioritized;
       }
     }
-
-    // 2. Fallback a immagini front/back (sono sempre mockup)
-    const frontBackImages = model.images?.filter(img => 
-      img.position === 'front' || img.position === 'back'
-    ) || [];
-
-    console.log('🖼️ Front/back images found:', frontBackImages.length);
-
+    
+    // 2. FALLBACK: Cerca immagini front/back generiche
+    console.log('⚠️ No variant-specific mockups, trying front/back fallback');
+    const frontBackImages = (model.images || []).filter(img => 
+      img.position === 'front' || img.position === 'back' || img.position === 'preview'
+    );
+    
     if (frontBackImages.length > 0) {
-      console.log('✅ Using front/back images');
+      const mockupImages = filterMockupImages(frontBackImages);
+      const prioritized = prioritizeImages(mockupImages);
+      console.log('✅ Using front/back fallback images:', prioritized.length);
       console.log('🖼️ ========================================');
-      return frontBackImages;
+      return prioritized;
     }
-
-    // 3. Fallback a tutte le immagini mockup
-    const allMockups = filterMockupImages(model.images || []);
-    if (allMockups.length > 0) {
-      console.log('✅ Using all mockup images:', allMockups.length);
-      console.log('🖼️ ========================================');
-      return allMockups;
-    }
-
-    // 4. Ultimo fallback (se proprio non ci sono mockup)
-    console.log('⚠️ No mockup images found, using all images');
+    
+    // 3. FALLBACK FINALE: Usa tutte le immagini (filtrate)
+    console.log('⚠️ No front/back images, using all images (filtered)');
+    const allImages = model.images || [];
+    const mockupImages = filterMockupImages(allImages);
+    const prioritized = prioritizeImages(mockupImages);
+    console.log('✅ Using all filtered images:', prioritized.length);
     console.log('🖼️ ========================================');
-    return model.images || [];
+    return prioritized;
   };
 
   // --- HANDLERS ---
