@@ -49,25 +49,85 @@ const ProductDetailPage = () => {
 
   // Color mapping
   const colorMapping = {
-    'White': '#FFFFFF', 'Arctic White': '#FFFFFF', 
-    'Black': '#000000', 'Jet Black': '#000000',
-    'Navy': '#000080', 'Oxford Navy': '#000080',
-    'Red': '#FF0000', 'Fire Red': '#FF0000',
-    'Blue': '#0000FF', 'Royal Blue': '#4169E1',
-    'Sky Blue': '#87CEEB', 'Green': '#008000',
-    'Kelly Green': '#4CBB17', 'Bottle Green': '#006A4E',
-    'Orange': '#FFA500', 'Purple': '#800080',
-    'Pink': '#FFC0CB', 'Grey': '#808080',
-    'Gray': '#808080', 'Heather Grey': '#999999',
-    'Yellow': '#FFFF00', 'Brown': '#A52A2A',
-    'Hot Chocolate': '#D2691E', 'Burgundy': '#800020',
-    'Military': '#544B3D', 'Natural': '#F5F5DC',
-    'Silver': '#C0C0C0', 'Asphalt': '#2F4F4F',
-    'Ash': '#B2BEB5', 'Sand': '#C2B280',
-    'Maroon': '#800000', 'Forest Green': '#228B22',
-    'Charcoal': '#36454F', 'Light Blue': '#ADD8E6',
-    'Olive': '#808000', 'Tan': '#D2B48C'
-  };
+  // BIANCHI
+  'White': '#FFFFFF',
+  'Arctic White': '#FFFFFF',
+  'Natural': '#F5F5DC',
+  'Cream': '#FFFDD0',
+  
+  // NERI
+  'Black': '#000000',
+  'Jet Black': '#000000',
+  
+  // GRIGI
+  'Grey': '#808080',
+  'Gray': '#808080',
+  'Heather Grey': '#999999',
+  'Sport Grey': '#8B8B8B',
+  'Dark Heather': '#3C3C3C',
+  'Graphite Heather': '#404040',
+  'Charcoal': '#36454F',
+  'Asphalt': '#2F4F4F',
+  'Ash': '#B2BEB5',
+  'Ice Grey': '#D3D3D3',
+  'Light Grey': '#D3D3D3',
+  'Silver': '#C0C0C0',
+  'Dark Chocolate': '#32251F',
+  
+  // BLU
+  'Blue': '#0000FF',
+  'Navy': '#0F1522',
+  'Oxford Navy': '#000080',
+  'Royal Blue': '#4169E1',
+  'Sky Blue': '#87CEEB',
+  'Light Blue': '#ADD8E6',
+  'Sapphire': '#0F52BA',
+  'Tropical Blue': '#00B4D8',
+  'Carolina Blue': '#56A0D3',
+  'Indigo Blue': '#35516D',
+  
+  // VERDI
+  'Green': '#008000',
+  'Kelly Green': '#4CBB17',
+  'Forest Green': '#228B22',
+  'Bottle Green': '#006A4E',
+  'Military Green': '#4B5320',
+  'Olive': '#808000',
+  'Irish Green': '#009A44',
+  'Lime': '#BFFF00',
+  'Kiwi': '#8EE53F',
+  
+  // ROSSI E ROSA
+  'Red': '#FF0000',
+  'Fire Red': '#FF0000',
+  'Burgundy': '#800020',
+  'Cardinal': '#C41E3A',
+  'Pink': '#FFC0CB',
+  'Light Pink': '#FFB6C1',
+  'Hot Pink': '#FF69B4',
+  'Heliconia': '#E935C1',
+  'Maroon': '#4E0F27',
+  
+  // ARANCIONI E GIALLI
+  'Orange': '#E24D29',
+  'Gold': '#FFD700',
+  'Yellow': '#FFFF00',
+  'Daisy': '#FEE715',
+  
+  // MARRONI
+  'Brown': '#A52A2A',
+  'Hot Chocolate': '#D2691E',
+  'Tan': '#D2B48C',
+  'Sand': '#C2B280',
+  
+  // VIOLA
+  'Purple': '#800080',
+  'Violet': '#8F00FF',
+  
+  // MILITARY/CAMO
+  'Military': '#544B3D'
+};
+
 
   // --- UTILITY FUNCTIONS ---
   const normalize = (s) => s.toLowerCase().replace(/[_\-]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -88,11 +148,25 @@ const ProductDetailPage = () => {
   const isSizeLabel = (s) => /\b(XXS|XS|S|M|L|XL|2XL|3XL|4XL|5XL|One Size|Taglia Unica|Unica)\b/i.test(String(s || ''));
 
   const splitVariantTitle = (title) => {
-    if (typeof title !== 'string') return { color: null, size: null };
-    const parts = title.split(/\s*\/\s*/).map(p => p.trim()).filter(Boolean);
-    if (parts.length >= 2) return { color: parts[0], size: parts[1] };
-    return { color: parts[0] || null, size: null };
-  };
+  if (typeof title !== 'string') return { color: null, size: null };
+  
+  const parts = title.split(/\s*\/\s*/).map(p => p.trim()).filter(Boolean);
+  
+  // Formato Printful: "Nome Prodotto / Colore / Taglia"
+  if (parts.length >= 3) {
+    return { 
+      color: parts[1],  // Seconda parte = Colore
+      size: parts[2]    // Terza parte = Taglia
+    };
+  }
+  
+  // Fallback per altri formati
+  if (parts.length === 2) {
+    return { color: parts[0], size: parts[1] };
+  }
+  
+  return { color: parts[0] || null, size: null };
+};
 
   // 🔥 NUOVA FUNZIONE: Riconosce il tipo di prodotto dal titolo
   const getProductType = (title = '') => {
@@ -265,6 +339,10 @@ const ProductDetailPage = () => {
     console.log('🔧 ========================================');
     console.log('🔧 Processing product model:', product.title);
     console.log('🔧 Product ID:', product.id);
+    console.log('🔍 RAW PRODUCT DATA:', JSON.stringify(product, null, 2));
+    console.log('🔍 VARIANTS:', product.variants);
+    console.log('🔍 OPTIONS:', product.options);
+    console.log('🔍 FIRST VARIANT:', product.variants[0]);
     
     const variants = Array.isArray(product?.variants) ? product.variants : [];
     const rawOpts = Array.isArray(product?.options) ? product.options : [];
