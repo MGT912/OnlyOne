@@ -419,6 +419,17 @@ const ProductDetailPage = () => {
     };
   };
 
+  // 🔥 NUOVA FUNZIONE: Ottiene tutte le varianti di un colore specifico
+  const getVariantsByColor = (model, colorId) => {
+    if (!model || !model.variants) return [];
+    
+    return model.variants.filter(variant => {
+      if (!variant.options || variant.options.length < 2) return false;
+      const variantColorId = variant.options[model.colorOptionIndex];
+      return variantColorId === colorId;
+    });
+  };
+
   // 🔥 NUOVA FUNZIONE: Trova variante per colore+taglia
   const findVariantByColorSize = (model, colorId, sizeId) => {
     if (!model || !model.variants) return null;
@@ -434,34 +445,50 @@ const ProductDetailPage = () => {
   };
 
   // ============================================
-  // 🖼️ FUNZIONI HELPER PER IMMAGINI MOCKUP - FIX
+  // 🖼️ FUNZIONI HELPER PER IMMAGINI MOCKUP - VERSIONE MIGLIORATA
   // ============================================
 
   /**
-   * Filtra immagini mockup (esclude design piatti)
+   * 🎯 FILTRO MOCKUP COMPLETO: Mostra TUTTI i mockup Printful
+   * ESCLUDE SOLO: placement embroidery (embroidery_*)
+   * INCLUDE: preview, back, front, left, right, ecc.
    */
   const filterMockupImages = (images) => {
     if (!Array.isArray(images)) return [];
     
-    return images.filter(img => {
+    console.log('🖼️ ========================================');
+    console.log('🖼️ Filtering for ALL MOCKUP images (excluding embroidery)');
+    console.log('🖼️ Total images:', images.length);
+    console.log('🖼️ ========================================');
+    
+    const mockups = images.filter((img, index) => {
       const type = String(img.type || '').toLowerCase();
       const position = String(img.position || '').toLowerCase();
       
-      // ❌ ESCLUDI: Immagini "default" o "flat" (design puro senza prodotto)
-      if (type === 'default' || type === 'flat') {
-        console.log(`  ❌ Excluding image (type ${type}):`, img.src?.substring(0, 50));
+      console.log(`📸 Image ${index + 1}: type="${type}" position="${position}"`);
+      
+      // ❌ ESCLUDI SOLO: Placement embroidery (non sono mockup visibili)
+      if (type.includes('embroidery') || position.includes('embroidery')) {
+        console.log(`  ❌ EMBROIDERY PLACEMENT - EXCLUDED`);
         return false;
       }
       
-      if (position === 'default' || position === 'flat') {
-        console.log(`  ❌ Excluding image (position ${position}):`, img.src?.substring(0, 50));
+      // ❌ ESCLUDI: label (etichette, non mockup)
+      if (type.includes('label') || position.includes('label')) {
+        console.log(`  ❌ LABEL - EXCLUDED`);
         return false;
       }
       
-      // ✅ INCLUDI: Tutti gli altri tipi (preview, back, front, embroidery, ecc.)
-      console.log(`  ✅ Including image:`, img.src?.substring(0, 50), `- position: "${position}" - type: "${type}"`);
+      // ✅ INCLUDI: Tutto il resto (preview, back, front, left, right, ecc.)
+      console.log(`  ✅ MOCKUP - INCLUDED`);
       return true;
     });
+    
+    console.log('🖼️ ========================================');
+    console.log(`🖼️ Result: ${images.length} images → ${mockups.length} mockups`);
+    console.log('🖼️ ========================================');
+    
+    return mockups;
   };
 
   /**
@@ -480,11 +507,14 @@ const ProductDetailPage = () => {
       // Priorità 2: Preview altre viste
       if (type === 'preview') return 2;
       
-      // Priorità 3: Back/front con position definita
-      if (position === 'back' || position === 'front') return 3;
+      // Priorità 3: Front position
+      if (position === 'front') return 3;
       
-      // Priorità 4: Altri dettagli (embroidery, ecc.)
-      return 4;
+      // Priorità 4: Back position
+      if (position === 'back') return 4;
+      
+      // Priorità 5: Altri dettagli (left, right, ecc.)
+      return 5;
     };
     
     // Ordina per priorità crescente (1 = più importante)
@@ -496,77 +526,89 @@ const ProductDetailPage = () => {
     
     console.log('🖼️ Images prioritized:', sorted.length);
     sorted.forEach((img, i) => {
-      console.log(`  ${i + 1}. Priority ${getPriority(img)} -`, img.type, '-', img.position);
+      console.log(`  ${i + 1}. Priority ${getPriority(img)} - type:"${img.type}" position:"${img.position}"`);
     });
     
     return sorted;
   };
 
   /**
-   * 🔥 FUNZIONE MODIFICATA: Ottiene immagini per una variante specifica (SOLO MOCKUP)
+   * 🔥 FUNZIONE AGGIORNATA: Mostra tutte le viste del COLORE selezionato
+   * Non più per variante singola, ma per TUTTE le taglie di quel colore
    */
   const getImagesForVariant = (model, variant) => {
     console.log('🖼️ ========================================');
-    console.log('🖼️ Getting images for variant');
+    console.log('🖼️ Getting images for COLOR (all sizes)');
     console.log('🖼️ Model title:', model?.title);
     console.log('🖼️ Total images in model:', model?.images?.length || 0);
     
     if (!model) return [];
     
-    // Se non c'è variante, usa tutte le immagini del modello (filtrate)
+    // Se non c'è variante selezionata, usa tutte le immagini
     if (!variant) {
-      console.log('🖼️ No variant selected, using all model images');
+      console.log('🖼️ No variant selected, using all images');
       const allImages = model.images || [];
       const filtered = filterMockupImages(allImages);
       const prioritized = prioritizeImages(filtered);
-      console.log(`🖼️ Filtered from ${allImages.length} to ${prioritized.length} mockup images`);
+      console.log(`🖼️ Result: ${allImages.length} → ${filtered.length} → ${prioritized.length} final`);
+      console.log('🖼️ ========================================');
       return prioritized;
     }
     
-    console.log('🖼️ Variant ID:', variant.id);
+    // 🔥 LOGICA NUOVA: Trova il colore della variante corrente
+    const variantColorId = variant.options?.[model.colorOptionIndex];
     
-    // 1. CERCA immagini specifiche per questa variante
-    const variantSpecificImages = (model.images || []).filter(img => 
-      img.variant_ids && img.variant_ids.includes(variant.id)
-    );
+    if (!variantColorId) {
+      console.log('⚠️ Cannot determine color from variant');
+      const allImages = model.images || [];
+      const filtered = filterMockupImages(allImages);
+      const prioritized = prioritizeImages(filtered);
+      return prioritized;
+    }
     
-    console.log('🖼️ Variant-specific images found:', variantSpecificImages.length);
+    console.log('🎨 Variant color ID:', variantColorId);
     
-    if (variantSpecificImages.length > 0) {
-      // FILTRA via immagini "default/flat" (design puro)
-      const mockupImages = filterMockupImages(variantSpecificImages);
-      
-      console.log(`🖼️ Filtered from ${variantSpecificImages.length} to ${mockupImages.length} mockup images`);
+    // 🔥 STEP 1: Trova TUTTE le varianti di questo colore (tutte le taglie)
+    const colorVariants = getVariantsByColor(model, variantColorId);
+    console.log('🎨 Found', colorVariants.length, 'variants for this color');
+    
+    // 🔥 STEP 2: Raccogli tutti i variant_ids di questo colore
+    const colorVariantIds = colorVariants.map(v => v.id);
+    console.log('🎨 Color variant IDs:', colorVariantIds);
+    
+    // 🔥 STEP 3: Filtra immagini che hanno ALMENO UNO di questi variant_ids
+    const colorImages = (model.images || []).filter(img => {
+      // Se l'immagine ha variant_ids, controlla se almeno uno è del nostro colore
+      if (Array.isArray(img.variant_ids) && img.variant_ids.length > 0) {
+        const hasColorVariant = img.variant_ids.some(id => colorVariantIds.includes(id));
+        return hasColorVariant;
+      }
+      // Se non ha variant_ids, potrebbe essere un'immagine generica - includiamola
+      return true;
+    });
+    
+    console.log('🎨 Images for this color:', colorImages.length);
+    
+    if (colorImages.length > 0) {
+      // Filtra via design puri
+      const mockupImages = filterMockupImages(colorImages);
+      console.log(`🎨 After filter: ${colorImages.length} → ${mockupImages.length} mockups`);
       
       if (mockupImages.length > 0) {
-        // ORDINA per priorità (preview first)
+        // Ordina per priorità
         const prioritized = prioritizeImages(mockupImages);
-        console.log('✅ Using variant-specific mockup images:', prioritized.length);
+        console.log('✅ Using color-specific mockup images:', prioritized.length);
         console.log('🖼️ ========================================');
         return prioritized;
       }
     }
     
-    // 2. FALLBACK: Cerca immagini front/back generiche
-    console.log('⚠️ No variant-specific mockups, trying front/back fallback');
-    const frontBackImages = (model.images || []).filter(img => 
-      img.position === 'front' || img.position === 'back' || img.position === 'preview'
-    );
-    
-    if (frontBackImages.length > 0) {
-      const mockupImages = filterMockupImages(frontBackImages);
-      const prioritized = prioritizeImages(mockupImages);
-      console.log('✅ Using front/back fallback images:', prioritized.length);
-      console.log('🖼️ ========================================');
-      return prioritized;
-    }
-    
-    // 3. FALLBACK FINALE: Usa tutte le immagini (filtrate)
-    console.log('⚠️ No front/back images, using all images (filtered)');
+    // FALLBACK: Se non troviamo immagini per questo colore, usa tutte le immagini
+    console.log('⚠️ No color-specific images found, using all images');
     const allImages = model.images || [];
     const mockupImages = filterMockupImages(allImages);
     const prioritized = prioritizeImages(mockupImages);
-    console.log('✅ Using all filtered images:', prioritized.length);
+    console.log(`✅ Using all images: ${allImages.length} → ${mockupImages.length} → ${prioritized.length} final`);
     console.log('🖼️ ========================================');
     return prioritized;
   };
@@ -650,36 +692,74 @@ const ProductDetailPage = () => {
   };
 
   const handleAddToCart = async () => {
-    if (!selectedVariant) {
-      alert('Seleziona colore e taglia');
-      return;
-    }
-
-    const currentModel = productModels[selectedType];
-    const colorInfo = currentModel.availableColors.find(c => c.id === selectedColorId);
-    const sizeInfo = currentModel.availableSizes.find(s => s.id === selectedSizeId);
-
-    const cartItem = {
-      id: `${graphicName}_${selectedType}_${selectedVariant.id}`,
-      graphicName,
-      productType: selectedType,
-      variantId: selectedVariant.id,
-      sku: selectedVariant.sku,
-      price: selectedVariant.price,
-      color: colorInfo?.title || 'N/A',
-      size: sizeInfo?.title || 'N/A',
-      quantity: 1,
-      image: currentImages[0]?.src || null,
-      title: `${getCleanTitle(graphicName)} - ${PRODUCT_TYPES[selectedType].label}`,
-      timestamp: new Date().toISOString()
-    };
-
     try {
-      await addFromProductDetail(cartItem);
-      setShowCheckoutDrawer(true);
+      if (!selectedVariant || !selectedColorId || !selectedSizeId) {
+        alert('Seleziona colore e taglia prima di aggiungere al carrello');
+        return;
+      }
+
+      const currentModel = productModels[selectedType];
+      const colorInfo = currentModel.availableColors.find(c => c.id === selectedColorId);
+      const sizeInfo = currentModel.availableSizes.find(s => s.id === selectedSizeId);
+
+      console.log('Adding to cart:', {
+        type: selectedType,
+        color: colorInfo?.title,
+        size: sizeInfo?.title,
+        variant: selectedVariant
+      });
+
+      // Usa il formato corretto per addFromProductDetail
+      await addFromProductDetail({
+        product: {
+          id: `${graphicName}_${selectedType}`,
+          title: `${getCleanTitle(graphicName)} - ${PRODUCT_TYPES[selectedType].label}`,
+          image: currentImages[0]?.src || null,
+          price: { min: selectedVariant.price }
+        },
+        selectedType,
+        selectedColor: colorInfo?.title || 'N/A',
+        selectedSize: sizeInfo?.title || 'N/A',
+        selectedVariant: {
+          id: selectedVariant.id,
+          printifyVariantId: selectedVariant.id,
+          price: selectedVariant.price,
+          is_available: true
+        },
+        crossSell: false
+      });
+
+      // Mostra feedback positivo
+      console.log('Item added to cart successfully');
+      
     } catch (error) {
-      console.error('Error adding to cart:', error);
-      alert('Errore durante l\'aggiunta al carrello');
+      console.error('Add to cart error:', error);
+      
+      let errorMessage = 'Errore durante l\'aggiunta al carrello';
+      if (error.message.includes('already exists')) {
+        errorMessage = 'Questo articolo è già nel tuo carrello';
+      } else if (error.message.includes('network')) {
+        errorMessage = 'Errore di connessione. Controlla la tua connessione internet.';
+      }
+      
+      alert(`${errorMessage}\n\nDettagli: ${error.message}`);
+    }
+  };
+
+  // AGGIUNGI QUESTA NUOVA FUNZIONE SUBITO DOPO handleAddToCart
+  const handleBuyNow = async () => {
+    try {
+      // Prima aggiungi al carrello
+      await handleAddToCart();
+      
+      // Se l'aggiunta ha successo, apri il checkout
+      if (!cartError) {
+        console.log('Opening checkout drawer for immediate purchase');
+        setShowCheckoutDrawer(true);
+      }
+    } catch (error) {
+      console.error('Buy now error:', error);
+      // L'errore viene già gestito da handleAddToCart
     }
   };
 
@@ -938,6 +1018,7 @@ const ProductDetailPage = () => {
           </div>
 
           {/* ===== ADD TO CART BUTTON ===== */}
+         {/* ===== PURCHASE BUTTONS ===== */}
           <div className="purchase-buttons">
             <button
               className="add-to-cart-button"
@@ -945,7 +1026,22 @@ const ProductDetailPage = () => {
               disabled={!selectedVariant || cartLoading}
             >
               <ShoppingCart size={20} />
-              Aggiungi al Carrello
+              {hasItem(`${graphicName}_${selectedType}`, selectedVariant?.id) 
+                ? 'Già nel Carrello' 
+                : 'Aggiungi al Carrello'}
+            </button>
+            
+            <button
+              className="buy-now-button"
+              onClick={handleBuyNow}
+              disabled={!selectedVariant || cartLoading}
+              style={{
+                background: 'var(--detail-accent)',
+                color: 'white',
+                border: 'none'
+              }}
+            >
+              Acquista Ora
             </button>
           </div>
 

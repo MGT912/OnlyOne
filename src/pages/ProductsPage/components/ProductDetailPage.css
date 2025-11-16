@@ -1487,4 +1487,55 @@
   }
 }
 
+/* Purchase Buttons - Updated */
+.purchase-buttons {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.purchase-buttons button {
+  flex: 1;
+  padding: 16px 24px;
+  border-radius: var(--detail-radius-xl);
+  font-weight: 600;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.add-to-cart-button {
+  background: transparent;
+  border: 2px solid var(--detail-accent);
+  color: var(--detail-accent);
+}
+
+.add-to-cart-button:hover:not(:disabled) {
+  background: var(--detail-accent);
+  color: white;
+  transform: translateY(-2px);
+}
+
+.buy-now-button {
+  background: var(--detail-accent);
+  border: 2px solid var(--detail-accent);
+  color: white;
+}
+
+.buy-now-button:hover:not(:disabled) {
+  background: var(--detail-accent-dark, #d9534f);
+  border-color: var(--detail-accent-dark, #d9534f);
+  transform: translateY(-2px);
+}
+
+.purchase-buttons button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
 /* =========================================== */
