@@ -6,6 +6,7 @@ import { useFavoritesContext } from '../../../contexts/FavoritesContext';
 import { useCart } from '../../../hooks/useCart';
 import './ProductDetailPage.css';
 import CheckoutDrawer from '../../CartPage/components/CheckoutDrawer';
+import MockupGallery from './MockupGallery';
 
 const ProductDetailPage = () => {
   const { graphicName } = useParams();
@@ -35,6 +36,13 @@ const ProductDetailPage = () => {
   const [selectedVariant, setSelectedVariant] = useState(null);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [currentImages, setCurrentImages] = useState([]);
+
+
+  // Stati mockup
+  const [mockups, setMockups] = useState([]);
+  const [mockupsLoading, setMockupsLoading] = useState(false);
+  const [mockupsError, setMockupsError] = useState(null);
+  const [hasMockups, setHasMockups] = useState(false);
 
   const API_BASE_URL = 'http://localhost:5001/api';
 
@@ -613,6 +621,103 @@ const ProductDetailPage = () => {
     return prioritized;
   };
 
+  // ============================================
+  // 🎨 MOCKUP FUNCTIONS
+  // ============================================
+
+  /**
+   * Carica mockup per un prodotto e colore
+   */
+  const loadMockups = async (productId, colorName) => {
+    try {
+      setMockupsLoading(true);
+      setMockupsError(null);
+
+      console.log(`📸 Loading mockups for product ${productId}, color: ${colorName}`);
+
+      const response = await fetch(
+        `${API_BASE_URL}/catalog/products/${productId}/mockups?color=${encodeURIComponent(colorName)}`
+      );
+      
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.error || 'Failed to load mockups');
+      }
+
+      if (data.cached && data.mockups.length > 0) {
+        console.log(`✅ Loaded ${data.mockups.length} mockups from cache`);
+        setMockups(data.mockups);
+        setHasMockups(true);
+      } else {
+        console.log('⚠️ No mockups in cache');
+        setMockups([]);
+        setHasMockups(false);
+        
+        // Opzionale: chiedi se generare
+        // const shouldGenerate = window.confirm('Vuoi generare le anteprime per questo colore? (20-40 secondi)');
+        // if (shouldGenerate) {
+        //   await generateMockups(productId, colorName);
+        // }
+      }
+
+    } catch (error) {
+      console.error('❌ Error loading mockups:', error);
+      setMockupsError(error.message);
+      setMockups([]);
+      setHasMockups(false);
+    } finally {
+      setMockupsLoading(false);
+    }
+  };
+
+  /**
+   * Genera mockups per un prodotto e colore
+   */
+  const generateMockups = async (productId, colorName) => {
+    try {
+      setMockupsLoading(true);
+      setMockupsError(null);
+
+      console.log(`🎨 Generating mockups for product ${productId}, color: ${colorName}`);
+
+      const response = await fetch(
+        `${API_BASE_URL}/catalog/products/${productId}/mockups/generate-sync`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ color: colorName })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!data.success) {
+        throw new Error(data.error || 'Failed to generate mockups');
+      }
+
+      console.log(`✅ Generated ${data.count} mockups`);
+      
+      // Filtra per il colore corrente
+      const colorMockups = data.mockups.filter(m => 
+        m.color.toLowerCase() === colorName.toLowerCase()
+      );
+      
+      setMockups(colorMockups);
+      setHasMockups(true);
+
+    } catch (error) {
+      console.error('❌ Error generating mockups:', error);
+      setMockupsError(error.message);
+      alert(`Errore generazione mockup: ${error.message}`);
+    } finally {
+      setMockupsLoading(false);
+    }
+  };
+
+
   // --- HANDLERS ---
   
   // 🔥 HANDLER: Cambio tipo prodotto
@@ -651,8 +756,8 @@ const ProductDetailPage = () => {
     console.log('✅ Type changed successfully');
   };
 
-  // 🔥 HANDLER: Cambio colore
-  const handleColorChange = (newColorId) => {
+  // 🔥 HANDLER: Cambio colore - CON MOCKUPS
+  const handleColorChange = async (newColorId) => {
     console.log('🎨 Changing color to:', newColorId);
     
     const currentModel = productModels[selectedType];
@@ -665,11 +770,17 @@ const ProductDetailPage = () => {
     const newVariant = findVariantByColorSize(currentModel, newColorId, selectedSizeId);
     setSelectedVariant(newVariant);
 
-    // 🔥 AGGIORNA IMMAGINI PER IL NUOVO COLORE
+    // Aggiorna immagini standard
     const newImages = getImagesForVariant(currentModel, newVariant);
     setCurrentImages(newImages);
 
-    console.log('✅ Color changed, images updated');
+    // 🎨 CARICA MOCKUPS PER IL NUOVO COLORE
+    const colorInfo = currentModel.availableColors.find(c => c.id === newColorId);
+    if (colorInfo && currentModel.id) {
+      await loadMockups(currentModel.id, colorInfo.title);
+    }
+
+    console.log('✅ Color changed, images and mockups updated');
   };
 
   const handleSizeChange = (newSizeId) => {
@@ -841,6 +952,13 @@ const ProductDetailPage = () => {
         const initialImages = getImagesForVariant(initialModel, initialVariant);
         console.log('✅ Initial images:', initialImages.length);
         setCurrentImages(initialImages);
+        
+        // 🎨 Carica mockups iniziali
+        const initialColorInfo = initialModel.availableColors.find(c => c.id === initialColorId);
+        if (initialColorInfo && initialModel.id) {
+          console.log('🎨 Loading initial mockups...');
+          await loadMockups(initialModel.id, initialColorInfo.title);
+        }
 
         console.log('🎉 ========================================');
         console.log('🎉 Product data loaded successfully!');
@@ -907,42 +1025,58 @@ const ProductDetailPage = () => {
         
         {/* ============ LEFT COLUMN - IMAGES ============ */}
         <div className="product-images">
-          <div className="main-image-container">
-            {currentImage ? (
-              <img 
-                src={currentImage.src} 
-                alt={cleanTitle}
-                className="main-image"
-              />
-            ) : (
-              <div className="image-placeholder">
-                <span>🖼️</span>
-                <p>Immagine non disponibile</p>
-              </div>
-            )}
+          {/* Se ci sono mockups, mostra MockupGallery */}
+          {hasMockups && mockups.length > 0 ? (
+            <MockupGallery mockups={mockups} loading={mockupsLoading} />
+          ) : (
+            // Altrimenti usa la gallery standard
+            <>
+              <div className="main-image-container">
+                {currentImage ? (
+                  <img 
+                    src={currentImage.src} 
+                    alt={cleanTitle}
+                    className="main-image"
+                  />
+                ) : (
+                  <div className="image-placeholder">
+                    <span>🖼️</span>
+                    <p>Immagine non disponibile</p>
+                  </div>
+                )}
 
-            {/* Favorite Heart */}
-            <button
-              className={`favorite-heart ${isFavorite(`${graphicName}_${selectedType}`) ? 'active' : ''}`}
-              onClick={handleToggleFavorite}
-            >
-              <Heart size={24} />
-            </button>
-          </div>
-
-          {/* Image Gallery Thumbnails */}
-          {currentImages.length > 1 && (
-            <div className="image-gallery">
-              {currentImages.map((image, index) => (
-                <div
-                  key={index}
-                  className={`gallery-thumb ${index === currentImageIndex ? 'active' : ''}`}
-                  onClick={() => handleImageChange(index)}
+                {/* Favorite Heart */}
+                <button
+                  className={`favorite-heart ${isFavorite(`${graphicName}_${selectedType}`) ? 'active' : ''}`}
+                  onClick={handleToggleFavorite}
                 >
-                  <img src={image.src} alt={`${cleanTitle} - ${index + 1}`} />
+                  <Heart size={24} />
+                </button>
+              </div>
+
+              {/* Image Gallery Thumbnails */}
+              {currentImages.length > 1 && (
+                <div className="image-gallery">
+                  {currentImages.map((image, index) => (
+                    <div
+                      key={index}
+                      className={`gallery-thumb ${index === currentImageIndex ? 'active' : ''}`}
+                      onClick={() => handleImageChange(index)}
+                    >
+                      <img src={image.src} alt={`${cleanTitle} - ${index + 1}`} />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+
+              {/* Mockup loading indicator */}
+              {mockupsLoading && (
+                <div style={{ textAlign: 'center', padding: '20px', color: '#666' }}>
+                  <div className="loading-spinner"></div>
+                  <p>Caricamento mockup...</p>
+                </div>
+              )}
+            </>
           )}
         </div>
 

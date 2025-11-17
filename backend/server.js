@@ -1,12 +1,16 @@
-// backend/server.js - VERSIONE PRINTFUL
+// backend/server.js - VERSIONE PRINTFUL CON MOCKUP SYSTEM
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const cron = require('node-cron');
 
 // Services - PRINTFUL
 const cacheService = require('./services/cacheService');
 const printfulService = require('./services/printfulService');
+
+// Models
+const MockupCache = require('./models/MockupCache');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -35,7 +39,7 @@ app.use('/api/webhooks', require('./routes/webhooks'));
 app.use('/api/queues', require('./routes/queues'));
 app.use('/api/cart', require('./routes/cart'));
 
-// Health check aggiornato con info Printful
+// Health check aggiornato con info Printful e Mockup
 app.get('/health', async (req, res) => {
   try {
     const cacheStats = cacheService.getStats();
@@ -47,6 +51,14 @@ app.get('/health', async (req, res) => {
     const database = require('./models/database');
     const dbHealth = await database.healthCheck();
     
+    // Stats mockup cache
+    let mockupStats = null;
+    try {
+      mockupStats = await MockupCache.getStats();
+    } catch (error) {
+      console.warn('⚠️ Mockup stats not available:', error.message);
+    }
+    
     res.json({ 
       status: 'OK', 
       service: 'OnlyOne Backend Gateway',
@@ -57,10 +69,16 @@ app.get('/health', async (req, res) => {
         cacheSize: cacheStats.size,
         isWarmingUp: cacheStats.isWarmingUp
       },
+      mockups: mockupStats ? {
+        total: mockupStats.total,
+        valid: mockupStats.valid,
+        expired: mockupStats.expired
+      } : null,
       database: dbHealth,
       features: {
         catalog: true,
         cart: true,
+        mockups: true,      // NEW
         checkout: false,   // Future
         orders: false      // Future
       },
@@ -83,11 +101,12 @@ app.get('/api/stats', async (req, res) => {
     const database = require('./models/database');
     const cartService = require('./services/cartService');
     
-    const [dbStats, cartStats, cacheStats, rateLimitStats] = await Promise.all([
+    const [dbStats, cartStats, cacheStats, rateLimitStats, mockupStats] = await Promise.all([
       database.getStats(),
       cartService.getCartStats(),
       Promise.resolve(cacheService.getStats()),
-      Promise.resolve(printfulService.getRateLimitStats())
+      Promise.resolve(printfulService.getRateLimitStats()),
+      MockupCache.getStats().catch(() => null)
     ]);
     
     res.json({
@@ -96,6 +115,7 @@ app.get('/api/stats', async (req, res) => {
         database: dbStats,
         cart: cartStats,
         cache: cacheStats,
+        mockups: mockupStats,
         printful: {
           rateLimit: rateLimitStats
         }
@@ -121,14 +141,16 @@ app.post('/api/maintenance', async (req, res) => {
     
     console.log('🧹 Starting system maintenance...');
     
-    const [dbCleanup, cartMaintenance] = await Promise.all([
+    const [dbCleanup, cartMaintenance, mockupCleanup] = await Promise.all([
       database.cleanup(30), // Pulisci record > 30 giorni
-      cartService.performMaintenance()
+      cartService.performMaintenance(),
+      MockupCache.deleteExpired().catch(() => 0)
     ]);
     
     const result = {
       database: dbCleanup,
       cart: cartMaintenance,
+      mockups: { deleted: mockupCleanup },
       timestamp: new Date().toISOString()
     };
     
@@ -164,6 +186,46 @@ app.use((err, req, res, next) => {
   });
 });
 
+// Funzione di inizializzazione
+async function initializeServer() {
+  try {
+    console.log('\n🔧 Initializing server components...\n');
+    
+    // 1. Inizializza modello Cart (crea tabelle se non esistono)
+    try {
+      const Cart = require('./models/Cart');
+      console.log('✅ Cart model initialized');
+    } catch (error) {
+      console.error('⚠️ Cart model initialization failed:', error.message);
+    }
+    
+    // 2. Inizializza tabella mockup_cache
+    try {
+      await MockupCache.init();
+      console.log('✅ Mockup cache table initialized');
+      
+      // Pulizia iniziale mockup scaduti
+      const deleted = await MockupCache.deleteExpired();
+      if (deleted > 0) {
+        console.log(`🗑️ Pulizia iniziale: ${deleted} mockup scaduti eliminati`);
+      }
+    } catch (error) {
+      console.error('⚠️ Mockup cache initialization failed:', error.message);
+    }
+    
+    // 3. Avvia cache warmup in background con Printful
+    console.log('\n🔥 Starting cache warmup with Printful...');
+    cacheService.warmupCache(printfulService).then(() => {
+      console.log('✅ Cache warmup completed (Printful)');
+    }).catch(error => {
+      console.error('⚠️ Cache warmup failed:', error.message);
+    });
+    
+  } catch (error) {
+    console.error('❌ Server initialization error:', error);
+  }
+}
+
 const server = app.listen(PORT, async () => {
   console.log(`🚀 OnlyOne Backend Gateway running on port ${PORT}`);
   console.log(`📋 Health check: http://localhost:${PORT}/health`);
@@ -171,32 +233,29 @@ const server = app.listen(PORT, async () => {
   console.log(`🔍 Search API: http://localhost:${PORT}/api/catalog/search`);
   console.log(`📊 Cache Stats: http://localhost:${PORT}/api/catalog/cache/stats`);
   console.log(`🛒 Cart API: http://localhost:${PORT}/api/cart`);
+  console.log(`📸 Mockups API: http://localhost:${PORT}/api/catalog/products/:id/mockups`);
+  console.log(`📊 Mockup Stats: http://localhost:${PORT}/api/catalog/mockups/stats`);
   console.log(`📊 Stats API: http://localhost:${PORT}/api/stats`);
   console.log(`🧹 Maintenance: http://localhost:${PORT}/api/maintenance`);
   
   console.log('\n🔧 Provider: PRINTFUL');
   console.log(`   Store ID: ${process.env.PRINTFUL_STORE_ID}`);
   
-  // Avvia cache warmup in background con Printful
-  console.log('\n🔥 Starting cache warmup with Printful...');
-  try {
-    // Non bloccare l'avvio del server, ma avvia warmup
-    cacheService.warmupCache(printfulService).then(() => {
-      console.log('✅ Cache warmup completed (Printful)');
-    }).catch(error => {
-      console.error('⚠️ Cache warmup failed:', error.message);
-    });
-  } catch (error) {
-    console.error('⚠️ Cache warmup initialization failed:', error.message);
-  }
+  // Inizializza componenti server
+  await initializeServer();
   
-  // Inizializza modello Cart (crea tabelle se non esistono)
-  try {
-    const Cart = require('./models/Cart');
-    console.log('🛒 Cart model initialized');
-  } catch (error) {
-    console.error('⚠️ Cart model initialization failed:', error.message);
-  }
+  // Schedula pulizia automatica cache mockup ogni 6 ore
+  cron.schedule('0 */6 * * *', async () => {
+    console.log('\n🧹 Avvio pulizia automatica cache mockup...');
+    try {
+      const deleted = await MockupCache.deleteExpired();
+      console.log(`✅ Pulizia completata: ${deleted} mockup scaduti eliminati\n`);
+    } catch (error) {
+      console.error('❌ Errore pulizia automatica mockup:', error);
+    }
+  });
+  
+  console.log('\n✅ Server ready and listening for requests\n');
 });
 
 // Graceful shutdown

@@ -1,9 +1,11 @@
-// backend/routes/catalog.js - AGGIORNATO PER STORE PRODUCTS
+// backend/routes/catalog.js - AGGIORNATO CON MOCKUP ROUTES
 const express = require('express');
 const router = express.Router();
 const printfulService = require('../services/printfulService');
 const printfulMapper = require('../utils/printfulMapper');
 const cacheService = require('../services/cacheService');
+const mockupGeneratorService = require('../services/mockupGeneratorService');
+const MockupCache = require('../models/MockupCache');
 
 /**
  * GET /api/catalog/search?q=query&limit=10
@@ -266,6 +268,233 @@ router.get('/health', async (req, res) => {
       status: 'ERROR',
       error: error.message,
       message: 'Health check failed'
+    });
+  }
+});
+
+// ============================================
+// MOCKUP ROUTES - NUOVE
+// ============================================
+
+/**
+ * GET /api/catalog/products/:id/mockups
+ * Recupera mockup cachati per un prodotto
+ */
+router.get('/products/:id/mockups', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { color, forceRegenerate } = req.query;
+
+    console.log(`📸 Richiesta mockup per prodotto: ${id}${color ? `, colore: ${color}` : ''}`);
+
+    // Se richiesta rigenerazione forzata, invalida cache
+    if (forceRegenerate === 'true') {
+      await mockupGeneratorService.invalidateCache(id, color);
+    }
+
+    // Recupera mockup dalla cache
+    const mockups = await mockupGeneratorService.getMockups(id, color);
+
+    if (mockups.length === 0) {
+      return res.json({
+        success: true,
+        cached: false,
+        mockups: [],
+        message: 'Nessun mockup in cache. Usa POST /mockups/generate-sync per crearli.'
+      });
+    }
+
+    // Raggruppa mockup per tipo/categoria
+    const grouped = mockups.reduce((acc, mockup) => {
+      const key = mockup.option_group || 'default';
+      if (!acc[key]) {
+        acc[key] = [];
+      }
+      acc[key].push(mockup);
+      return acc;
+    }, {});
+
+    console.log(`✅ Trovati ${mockups.length} mockup in cache`);
+
+    res.json({
+      success: true,
+      cached: true,
+      count: mockups.length,
+      mockups,
+      grouped,
+      expiresAt: mockups[0]?.expires_at,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('❌ Errore recupero mockup:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message,
+      timestamp: new Date().toISOString()
+    });
+  }
+});
+
+/**
+ * POST /api/catalog/products/:id/mockups/generate-sync
+ * Genera mockup e attende completamento (30-60s)
+ */
+router.post('/products/:id/mockups/generate-sync', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { color, optionGroups, options } = req.body;
+
+    console.log(`🎨 Generazione mockup per prodotto: ${id}${color ? `, colore: ${color}` : ''}`);
+
+    // Recupera prodotto usando il tuo service esistente
+    const product = await printfulService.getStoreProduct(id);
+    
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        error: 'Prodotto non trovato',
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    const printfulProductId = product.sync_product.id;
+    let variants = product.sync_variants;
+
+    // Filtra per colore se specificato
+    if (color) {
+      variants = variants.filter(v => 
+        (v.color && v.color.toLowerCase() === color.toLowerCase()) ||
+        (v.name && v.name.toLowerCase().includes(color.toLowerCase()))
+      );
+
+      if (variants.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: `Nessuna variante trovata per il colore: ${color}`,
+          timestamp: new Date().toISOString()
+        });
+      }
+    }
+
+    const files = product.sync_product.files || [];
+    
+    if (files.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Nessun design disponibile per questo prodotto',
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    console.log(`⏳ Generazione in corso per ${variants.length} varianti...`);
+
+    // Genera e attendi completamento
+    const mockups = await mockupGeneratorService.generateAndCacheMockups(
+      id,
+      printfulProductId,
+      variants,
+      files,
+      optionGroups,
+      options
+    );
+
+    console.log(`✅ Generazione completata: ${mockups.length} mockup creati`);
+
+    res.json({
+      success: true,
+      status: 'completed',
+      count: mockups.length,
+      mockups,
+      timestamp: new Date().toISOString()
+    });
+
+  } catch (error) {
+    console.error('❌ Errore generazione mockup:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message,
+      timestamp: new Date().toISOString()
+    });
+  }
+});
+
+/**
+ * DELETE /api/catalog/products/:id/mockups
+ * Elimina mockup dalla cache
+ */
+router.delete('/products/:id/mockups', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { color } = req.query;
+
+    console.log(`🗑️ Eliminazione cache mockup: ${id}${color ? `, colore: ${color}` : ''}`);
+
+    await mockupGeneratorService.invalidateCache(id, color);
+
+    res.json({
+      success: true,
+      message: `Cache mockup eliminata per prodotto ${id}${color ? ` - colore ${color}` : ''}`,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('❌ Errore eliminazione cache:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message,
+      timestamp: new Date().toISOString()
+    });
+  }
+});
+
+/**
+ * GET /api/catalog/mockups/stats
+ * Statistiche cache mockup
+ */
+router.get('/mockups/stats', async (req, res) => {
+  try {
+    const stats = await MockupCache.getStats();
+    
+    console.log(`📊 Stats mockup: ${stats.total} totali, ${stats.valid} validi`);
+
+    res.json({
+      success: true,
+      stats,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('❌ Errore recupero statistiche:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message,
+      timestamp: new Date().toISOString()
+    });
+  }
+});
+
+/**
+ * POST /api/catalog/mockups/cleanup
+ * Pulisci mockup scaduti
+ */
+router.post('/mockups/cleanup', async (req, res) => {
+  try {
+    console.log('🧹 Pulizia mockup scaduti...');
+    
+    const deleted = await MockupCache.deleteExpired();
+    
+    console.log(`✅ Pulizia completata: ${deleted} mockup eliminati`);
+
+    res.json({
+      success: true,
+      deleted,
+      message: `${deleted} mockup scaduti eliminati`,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('❌ Errore pulizia cache:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message,
+      timestamp: new Date().toISOString()
     });
   }
 });
